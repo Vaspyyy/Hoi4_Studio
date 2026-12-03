@@ -30,3 +30,13 @@ venv/
 
 # Debug logs
 *.log
+
+# Frontend / Tauri 2 studio build artifacts
+node_modules/
+target/
+.vite/
+*.tsbuildinfo
+studio/src-tauri/gen/
+studio/frontend/dist/
+
+

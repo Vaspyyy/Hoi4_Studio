@@ -4,27 +4,206 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-latest
+            artifact_name: HOI4-Modding-Studio-Linux-x86_64.tar.gz
+          - target: windows-x86_64
+            os: windows-latest
+            artifact_name: HOI4-Modding-Studio-Windows-x86_64.zip
+          - target: macos-arm64
+            os: macos-latest
+            artifact_name: HOI4-Modding-Studio-macOS-arm64.tar.gz
+
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Linux Tauri dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: studio/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt pyinstaller>=6.0
+      - name: Install Python backend deps & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r studio/backend/requirements.txt "pyinstaller>=6.0"
 
-      - name: Build executable
-        run: pyinstaller hoi4_studio.spec
+      - name: Run backend tests
+        run: |
+          pip install pytest
+          python -m pytest studio/backend/tests/
 
-      - name: Package artifact
-        run: Compress-Archive -Path "dist/HOI4 Modding Studio" -DestinationPath "HOI4-Modding-Studio-Windows.zip"
+      - name: Freeze Python sidecar (h4s-backend)
+        run: |
+          pyinstaller \
+            --onedir \
+            --noconfirm \
+            --clean \
+            --name h4s-backend \
+            --paths studio/backend \
+            --collect-submodules h4s_backend \
+            --collect-submodules hoi4 \
+            --collect-data hoi4 \
+            --distpath build-sidecar \
+            studio/backend/h4s_backend/server.py
 
-      - name: Upload to release
+      - name: Build Studio 2.0 frontend
+        run: |
+          pnpm --dir studio install --frozen-lockfile
+          pnpm --dir studio run build:ui
+
+      - name: Build Tauri 2 shell
+        run: cargo build --manifest-path studio/src-tauri/Cargo.toml --release
+
+      - name: Package Linux archive
+        if: matrix.target == 'linux-x86_64'
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          STAGE="release-stage/hoi4-studio"
+          mkdir -p "$STAGE/icons" release-out
+          cp studio/src-tauri/target/release/h4s-studio "$STAGE/h4s-studio"
+          chmod +x "$STAGE/h4s-studio"
+          cp -r build-sidecar/h4s-backend "$STAGE/h4s-backend"
+          cp studio/src-tauri/icons/*.png "$STAGE/icons/"
+          cp assets/logo_16.png "$STAGE/icons/16x16.png"
+          cp assets/logo_32.png "$STAGE/icons/32x32.png"
+          cp assets/logo_64.png "$STAGE/icons/64x64.png"
+          cp assets/logo_128.png "$STAGE/icons/128x128.png"
+          cp assets/logo.png "$STAGE/icons/512x512.png"
+          cat > "$STAGE/install.sh" <<'INSTALL'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          SRC="$(cd "$(dirname "$0")" && pwd)"
+          DEST="$HOME/.local/opt/hoi4-studio"
+          mkdir -p "$DEST" "$HOME/.local/bin" "$HOME/.local/share/applications"
+          rm -rf "$DEST/h4s-backend"
+          cp -r "$SRC/h4s-studio" "$SRC/h4s-backend" "$DEST/"
+          chmod +x "$DEST/h4s-studio"
+          ln -sf "$DEST/h4s-studio" "$HOME/.local/bin/hoi4-studio"
+          for sz in 16 32 64 128 512; do
+            mkdir -p "$HOME/.local/share/icons/hicolor/${sz}x${sz}/apps"
+            cp "$SRC/icons/${sz}x${sz}.png" "$HOME/.local/share/icons/hicolor/${sz}x${sz}/apps/dev.vaspyyy.hoi4studio.png"
+          done
+          cat > "$HOME/.local/share/applications/dev.vaspyyy.hoi4studio.desktop" <<DESKTOP
+          [Desktop Entry]
+          Type=Application
+          Name=HOI4 Modding Studio
+          GenericName=Hearts of Iron IV Mod IDE
+          Comment=Visual and AI-assisted IDE for creating Hearts of Iron IV mods
+          Exec=$DEST/h4s-studio
+          TryExec=$DEST/h4s-studio
+          Icon=dev.vaspyyy.hoi4studio
+          Terminal=false
+          StartupNotify=true
+          StartupWMClass=h4s-studio
+          Categories=Development;IDE;Game;
+          Keywords=hoi4;hearts of iron;paradox;mod;modding;focus tree;studio;
+          DESKTOP
+          chmod +x "$HOME/.local/share/applications/dev.vaspyyy.hoi4studio.desktop"
+          gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+          update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+          echo "Installed HOI4 Modding Studio to $DEST"
+          INSTALL
+          chmod +x "$STAGE/install.sh"
+          tar -C release-stage -czf "release-out/${{ matrix.artifact_name }}" hoi4-studio
+
+      - name: Package Windows archive
+        if: matrix.target == 'windows-x86_64'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "release-stage\HOI4 Modding Studio", "release-out" | Out-Null
+          Copy-Item "studio\src-tauri\target\release\h4s-studio.exe" "release-stage\HOI4 Modding Studio\h4s-studio.exe"
+          Copy-Item -Recurse "build-sidecar\h4s-backend" "release-stage\HOI4 Modding Studio\h4s-backend"
+          Compress-Archive -Path "release-stage\HOI4 Modding Studio" -DestinationPath "release-out\${{ matrix.artifact_name }}"
+
+      - name: Package macOS .app archive
+        if: matrix.target == 'macos-arm64'
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then VERSION="2.0.0"; fi
+          APP="release-stage/HOI4 Modding Studio 2.0.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" release-out
+          cp studio/src-tauri/target/release/h4s-studio "$APP/Contents/MacOS/h4s-studio"
+          chmod +x "$APP/Contents/MacOS/h4s-studio"
+          cp studio/src-tauri/icons/icon.icns "$APP/Contents/Resources/icon.icns"
+          cp -r build-sidecar/h4s-backend "$APP/Contents/Resources/h4s-backend"
+          cat > "$APP/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>HOI4 Modding Studio 2.0</string>
+            <key>CFBundleDisplayName</key><string>HOI4 Modding Studio 2.0</string>
+            <key>CFBundleIdentifier</key><string>dev.vaspyyy.hoi4studio</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundleExecutable</key><string>h4s-studio</string>
+            <key>CFBundleIconFile</key><string>icon.icns</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          tar -C release-stage -czf "release-out/${{ matrix.artifact_name }}" "HOI4 Modding Studio 2.0.app"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: release-out/${{ matrix.artifact_name }}
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
-          files: HOI4-Modding-Studio-Windows.zip
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: dist/*

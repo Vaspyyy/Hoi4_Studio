@@ -1,0 +1,14 @@
+{
+  "name": "hoi4-modding-studio-2",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "dev:ui": "pnpm --filter @h4s/frontend dev",
+    "build:ui": "pnpm --filter @h4s/frontend build",
+    "typecheck": "pnpm --filter @h4s/frontend typecheck",
+    "test:backend": "python3 -m pytest backend/tests/",
+    "tauri:build": "pnpm run build:ui && cargo build --manifest-path src-tauri/Cargo.toml --release",
+    "start": "./src-tauri/target/release/h4s-studio",
+    "smoke": "./src-tauri/target/release/h4s-studio --smoke"
+  }
+}

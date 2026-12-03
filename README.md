@@ -1,66 +1,76 @@
-# HOI4 Modding Studio
+# HOI4 Modding Studio 2.0
 
 <p align="center">
-  <img src="assets/logo.svg" alt="HOI4 Modding Studio" width="160">
+  <img src="assets/logo.png" alt="HOI4 Modding Studio" width="148">
 </p>
 
-A fully-featured IDE for creating Hearts of Iron 4 mods. Works on Windows and Linux.
+A **zero-code, visual + AI-assisted desktop IDE** for creating *Hearts of Iron IV* mods on **Linux, Windows, and macOS** — built with **Tauri 2**, **React 19 + TypeScript + Dockview**, **WebGL2**, and **[`hoi4-agent-sdk`](https://github.com/Vaspyyy/hoi4-agent-sdk)**.
 
-## Features
+## Highlights in 2.0
 
-- Country builder with tag, politics, flags, portraits
-- Focus tree visual editor with drag-and-drop
-- State management and browser
-- World map viewer with adjacency browser
-- Event builder with effect catalog
-- Ideas / national spirit editor
-- Localization manager
-- Map generator
-- Dark / light theme support
-
-## Requirements
-
-- [ImageMagick](https://imagemagick.org/script/download.php) — required for DDS texture export
-- Python 3.11+ (if running from source)
-- PySide6, Pillow, numpy, scipy (auto-installed via pip if running from source)
+- **Visual Multi-Domain Workspace** — Edit **Focus Trees**, **Countries**, **Events**, **National Spirits**, **Decisions**, **Characters**, and **States** in a calm matte-graphite dockable IDE with zero raw Clausewitz script editing required.
+- **Interactive Focus Tree Canvas** — Drag-and-drop grid editing, prerequisite & mutually exclusive connectors, real HOI4 DDS/TGA focus icon picker, in-game tooltip preview plaque, and live `shared_focus` resolution.
+- **Hardware-Accelerated WebGL2 World Map** — Explore and paint state ownership & cores directly across 1,000+ states using a 16-bit State-ID atlas with live in-memory updates.
+- **Lossless Visual Effect Pills** — Edit rewards and event effects as structured forms & pills while preserving any complex opaque Clausewitz logic byte-for-byte on round-trip save.
+- **AI Studio (`Brainstorm` | `Build`)** — Always available from the top bar (`Ctrl+Shift+A`) and pinned Inspector dock — no focus selection needed:
+  - **Brainstorm** — Read-only creative companion for lore, alternate-history realism, focus paths, and event chains, with one-click **`Send to Build →`** on every reply.
+  - **Build** — Mod-wide agentic builder that creates countries, focus trees, focuses, events with full lore & choices, national spirits, decisions, characters, and state transfers in one transaction.
+  - **Safe Dry-Run & Instant Undo** — Every AI build previews inside a transaction (`mod.transaction(save=False)`) before you click **Accept All**, and reverts completely with a single `Ctrl+Z`.
+  - **Bring Your Own Subscription or API** — Native **T3 Code CLI** integration (`Antigravity`, `Claude`, `Codex`, `OpenCode`), direct subscription CLIs (`claude`, `codex`, `opencode`, `gemini`), or BYOK HTTP APIs (`OpenAI-compatible`, `Anthropic`, `Gemini`), with live model dropdowns.
+- **Live Validation & HOI4 Integration** — Sub-50 ms active-tree overlap/cycle checks, full SDK validator, HOI4 `error.log` parser, safe local mod creation/deletion, and one-click `-debug` launch.
 
 ## Quick Start
 
-### Windows
+Download the standalone archive for your platform from [Releases](https://github.com/Vaspyyy/Hoi4_Studio/releases) (Python is bundled — no extra setup required):
 
-1. Install [ImageMagick](https://imagemagick.org/script/download.php) (check "Install legacy utilities" during setup)
-2. Download `HOI4-Modding-Studio-Windows.zip` from [Releases](https://github.com/Vaspyyy/Hoi4_Studio/releases)
-3. Unzip and run `HOI4 Modding Studio.exe`
+- **Linux (`x86_64`)**: Extract `HOI4-Modding-Studio-Linux-x86_64.tar.gz` and run `./h4s-studio` (or `./install.sh` to install the desktop launcher & icon to `~/.local`).
+- **Windows (`x86_64`)**: Extract `HOI4-Modding-Studio-Windows-x86_64.zip` and run `h4s-studio.exe`.
+- **macOS (`arm64`)**: Extract `HOI4-Modding-Studio-macOS-arm64.tar.gz` and open `HOI4 Modding Studio 2.0.app`.
 
-> **Antivirus note:** The .exe is built with PyInstaller. Some antivirus software (Windows Defender, etc.) may flag it as a false positive because PyInstaller's bootloader resembles self-extracting archives. This is a [known issue](https://github.com/pyinstaller/pyinstaller/issues/5854) affecting all PyInstaller apps. The source code is fully open — you can build from source or [submit a false positive report to Microsoft](https://www.microsoft.com/en-us/wdsi/filesubmission) if you prefer.
+> **Antivirus / Gatekeeper note:** The bundled Python sidecar is packaged with PyInstaller and is currently unsigned. On Windows/macOS you may need to allow the app on first launch or build directly from source below.
 
-### Install from source
+## Building from Source
+
+### Requirements
+
+- **Node.js 22+** & **pnpm**
+- **Rust** toolchain (`cargo`) + [Tauri 2 system prerequisites](https://v2.tauri.app/start/prerequisites/)
+- **Python 3.11+**
+
+### Build & Run (Studio 2.0)
 
 ```bash
-python -m venv venv
-source venv/bin/activate          # Linux
-# venv\Scripts\activate           # Windows
+# Install Python backend dependencies (Pillow, numpy, hoi4-agent-sdk >= 0.7.0)
+pip install -r studio/backend/requirements.txt
+
+# Install frontend dependencies and build the release app
+cd studio
+pnpm install
+pnpm run tauri:build
+
+# Launch
+./src-tauri/target/release/h4s-studio
+
+# Optional end-to-end smoke check (Tauri + WebGL2 + Python SDK)
+./src-tauri/target/release/h4s-studio --smoke
+```
+
+### Tests & Checks
+
+```bash
+python -m pytest tests/ studio/backend/tests/
+python -m mypy studio/backend/h4s_backend/
+python -m ruff check studio/backend/
+pnpm --dir studio run typecheck
+```
+
+## Legacy v1 (PySide6)
+
+The original PySide6 desktop app remains in `src/` (including the procedural map generator in `src/mapgen/`):
+
+```bash
 pip install -r requirements.txt
 python run.py
 ```
 
-## Development
-
-```bash
-pip install -r requirements.txt
-python -m mypy src/
-python -m pytest tests/
-python run.py
-```
-
-### Building Windows .exe
-
-```bash
-pip install pyinstaller>=6.0
-pyinstaller hoi4_studio.spec
-# Output: dist/HOI4 Modding Studio/
-```
-
-CI builds automatically on `v*` tags via GitHub Actions.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed contribution guidelines.
+See [studio/README.md](studio/README.md), [docs/H4S_2_0_ARCHITECTURE.md](docs/H4S_2_0_ARCHITECTURE.md), and [CONTRIBUTING.md](CONTRIBUTING.md) for architecture and contribution guidelines.

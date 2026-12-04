@@ -1,6 +1,6 @@
 {
   "name": "hoi4-modding-studio-2",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "scripts": {
     "dev:ui": "pnpm --filter @h4s/frontend dev",

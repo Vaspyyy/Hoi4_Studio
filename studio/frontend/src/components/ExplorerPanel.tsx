@@ -35,6 +35,7 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
     activeModPath,
     activeDomain,
     overview,
+    overviewPendingDomains,
     trees,
     activeTree,
     activeCountry,
@@ -132,6 +133,7 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
   };
 
   const q = query.trim().toLowerCase();
+  const isDomainLoading = (key: string) => overviewPendingDomains.includes(key);
 
   const filteredTrees = useMemo(
     () =>
@@ -388,7 +390,9 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
                 onClick={() => toggleSection("map")}
               >
                 {openSections.map ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-                <span>World Map & States ({filteredStates.length})</span>
+                <span>
+                  World Map & States ({isDomainLoading("states") ? "…" : filteredStates.length})
+                </span>
               </button>
             </div>
 
@@ -442,7 +446,9 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
                 onClick={() => toggleSection("countries")}
               >
                 {openSections.countries ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-                <span>Countries ({filteredCountries.length})</span>
+                <span>
+                  Countries ({isDomainLoading("countries") ? "…" : filteredCountries.length})
+                </span>
               </button>
               <button
                 type="button"
@@ -493,10 +499,12 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
                   style={{ fontSize: 11.5 }}
                   onClick={() => setActiveDomain("countries")}
                 >
-                  <span>No custom countries yet.</span>
+                  <span>
+                    {isDomainLoading("countries") ? "Loading countries..." : "No custom countries yet."}
+                  </span>
                 </button>
               ) : (
-                filteredCountries.map((c) => (
+                filteredCountries.slice(0, 80).map((c) => (
                   <button
                     key={c.tag}
                     className={`list-row ${
@@ -538,7 +546,7 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
                 onClick={() => toggleSection("events")}
               >
                 {openSections.events ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-                <span>Events ({filteredEvents.length})</span>
+                <span>Events ({isDomainLoading("events") ? "…" : filteredEvents.length})</span>
               </button>
               <button
                 type="button"
@@ -587,7 +595,7 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
                   style={{ fontSize: 11.5 }}
                   onClick={() => setActiveDomain("events")}
                 >
-                  <span>No events yet.</span>
+                  <span>{isDomainLoading("events") ? "Loading events..." : "No events yet."}</span>
                 </button>
               ) : (
                 filteredEvents.slice(0, 40).map((ev) => (
@@ -623,7 +631,9 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
                 onClick={() => toggleSection("ideas")}
               >
                 {openSections.ideas ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-                <span>National Spirits ({filteredIdeas.length})</span>
+                <span>
+                  National Spirits ({isDomainLoading("ideas") ? "…" : filteredIdeas.length})
+                </span>
               </button>
               <button
                 type="button"
@@ -672,7 +682,9 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
                   style={{ fontSize: 11.5 }}
                   onClick={() => setActiveDomain("ideas")}
                 >
-                  <span>No national spirits yet.</span>
+                  <span>
+                    {isDomainLoading("ideas") ? "Loading national spirits..." : "No national spirits yet."}
+                  </span>
                 </button>
               ) : (
                 filteredIdeas.slice(0, 40).map((idea) => (
@@ -716,7 +728,9 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
                 onClick={() => toggleSection("decisions")}
               >
                 {openSections.decisions ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-                <span>Decisions ({filteredDecisions.length})</span>
+                <span>
+                  Decisions ({isDomainLoading("decisions") ? "…" : filteredDecisions.length})
+                </span>
               </button>
               <button
                 type="button"
@@ -771,7 +785,9 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
                   style={{ fontSize: 11.5 }}
                   onClick={() => setActiveDomain("decisions")}
                 >
-                  <span>No decisions yet.</span>
+                  <span>
+                    {isDomainLoading("decisions") ? "Loading decisions..." : "No decisions yet."}
+                  </span>
                 </button>
               ) : (
                 filteredDecisions.slice(0, 40).map((d) => (
@@ -807,7 +823,9 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
                 onClick={() => toggleSection("characters")}
               >
                 {openSections.characters ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-                <span>Characters ({filteredCharacters.length})</span>
+                <span>
+                  Characters ({isDomainLoading("characters") ? "…" : filteredCharacters.length})
+                </span>
               </button>
               <button
                 type="button"
@@ -869,7 +887,9 @@ export const ExplorerPanel: React.FC<IDockviewPanelProps> = () => {
                   style={{ fontSize: 11.5 }}
                   onClick={() => setActiveDomain("characters")}
                 >
-                  <span>No characters yet.</span>
+                  <span>
+                    {isDomainLoading("characters") ? "Loading characters..." : "No characters yet."}
+                  </span>
                 </button>
               ) : (
                 filteredCharacters.slice(0, 40).map((ch) => (

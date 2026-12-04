@@ -48,6 +48,8 @@ interface StudioContextValue {
   activeModName: string | null;
   activeDomain: WorkspaceDomain;
   overview: ModOverview | null;
+  overviewLoading: boolean;
+  overviewPendingDomains: string[];
   trees: FocusTreeSummary[];
   activeTree: FocusTreeData | null;
   selectedFocusId: string | null;
@@ -244,6 +246,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
   const [activeModName, setActiveModName] = useState<string | null>(null);
   const [activeDomain, setActiveDomainState] = useState<WorkspaceDomain>("focus_trees");
   const [overview, setOverview] = useState<ModOverview | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [overviewPendingDomains, setOverviewPendingDomains] = useState<string[]>([]);
   const [trees, setTrees] = useState<FocusTreeSummary[]>([]);
   const [activeTree, setActiveTree] = useState<FocusTreeData | null>(null);
   const [selectedFocusId, setSelectedFocusId] = useState<string | null>(null);
@@ -289,6 +293,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const toastTimer = useRef<number | null>(null);
   const smokeRan = useRef(false);
+  const openGenRef = useRef(0);
 
   const notify = useCallback((kind: "ok" | "err" | "info", text: string) => {
     setToast({ kind, text });
@@ -363,8 +368,57 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
     [notify],
   );
 
+  const hydrateOverview = useCallback(
+    async (gen: number, switchToCountriesIfNoTrees: boolean) => {
+      const chunks: string[][] = [
+        ["events", "ideas"],
+        ["countries"],
+        ["states"],
+        ["decisions"],
+        ["characters"],
+      ];
+      let remaining = chunks.flat();
+      setOverviewLoading(true);
+      setOverviewPendingDomains(remaining);
+      try {
+        for (const chunk of chunks) {
+          if (openGenRef.current !== gen) return;
+          const res = await rpc<{
+            overview: Partial<ModOverview>;
+            meta: WorkspaceMeta;
+          }>("get_mod_overview", { domains: chunk });
+          if (openGenRef.current !== gen) return;
+          setOverview((prev) => (prev ? { ...prev, ...res.overview } : prev));
+          setMeta(res.meta);
+          remaining = remaining.filter((d) => !chunk.includes(d));
+          setOverviewPendingDomains(remaining);
+          if (
+            switchToCountriesIfNoTrees &&
+            chunk.includes("countries") &&
+            (res.overview.countries?.length ?? 0) > 0
+          ) {
+            setActiveDomainState("countries");
+          }
+          // Yield a frame between chunks so UI repaints and user actions stay responsive.
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
+        }
+      } catch (err) {
+        if (openGenRef.current === gen) {
+          notify("err", err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        if (openGenRef.current === gen) {
+          setOverviewLoading(false);
+          setOverviewPendingDomains([]);
+        }
+      }
+    },
+    [notify],
+  );
+
   const openMod = useCallback(
     async (modPath: string) => {
+      const gen = ++openGenRef.current;
       setBusyText("Opening mod via hoi4-agent-sdk...");
       setProposal(null);
       setSdkIssues([]);
@@ -376,14 +430,18 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
       setActiveCharacter(null);
       setActiveState(null);
       setWorldMap(null);
+      setOverviewLoading(false);
+      setOverviewPendingDomains([]);
       try {
         const res = await rpc<{
           mod_name: string;
           mod_path: string;
           trees: FocusTreeSummary[];
           overview: ModOverview;
+          overview_loaded?: boolean;
           meta: WorkspaceMeta;
-        }>("open_mod", { mod_path: modPath });
+        }>("open_mod", { mod_path: modPath, include_overview: false });
+        if (openGenRef.current !== gen) return;
         setActiveModPath(res.mod_path);
         setActiveModName(res.mod_name);
         setTrees(res.trees);
@@ -391,25 +449,32 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
         setMeta(res.meta);
         if (res.trees.length > 0) {
           await openTree(res.trees[0].id);
+          if (openGenRef.current !== gen) return;
         } else {
           setActiveTree(null);
           setSelectedFocusId(null);
           setIssues([]);
-          if (res.overview.countries.length > 0) {
-            setActiveDomainState("countries");
-          }
         }
         notify(
           "info",
-          `Opened ${res.mod_name} (${res.trees.length} trees, ${res.overview.countries.length} countries, ${res.overview.events.length} events)`,
+          res.trees.length > 0
+            ? `Opened ${res.mod_name} (${res.trees.length} focus ${res.trees.length === 1 ? "tree" : "trees"})`
+            : `Opened ${res.mod_name}`,
         );
+        if (res.overview_loaded === false) {
+          void hydrateOverview(gen, res.trees.length === 0);
+        }
       } catch (err) {
-        notify("err", err instanceof Error ? err.message : String(err));
+        if (openGenRef.current === gen) {
+          notify("err", err instanceof Error ? err.message : String(err));
+        }
       } finally {
-        setBusyText(null);
+        if (openGenRef.current === gen) {
+          setBusyText(null);
+        }
       }
     },
-    [notify, openTree],
+    [hydrateOverview, notify, openTree],
   );
 
   const createMod = useCallback(
@@ -422,6 +487,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
       starterCountryTag: string;
     }) => {
       setBusyText(`Creating mod ${opts.name}...`);
+      openGenRef.current += 1;
+      setOverviewLoading(false);
+      setOverviewPendingDomains([]);
       setProposal(null);
       setSdkIssues([]);
       setGameLogIssues([]);
@@ -492,6 +560,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
         setMods(res.mods);
         setMeta(res.meta);
         if (res.closed_active || activeModPath === modPath) {
+          openGenRef.current += 1;
+          setOverviewLoading(false);
+          setOverviewPendingDomains([]);
           setActiveModPath(null);
           setActiveModName(null);
           setOverview(null);
@@ -1606,6 +1677,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
         activeModName,
         activeDomain,
         overview,
+        overviewLoading,
+        overviewPendingDomains,
         trees,
         activeTree,
         selectedFocusId,

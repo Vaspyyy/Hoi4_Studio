@@ -810,3 +810,93 @@ class TestStudioWorkspaceCommands:
         assert any(c["tag"] == "LXR" for c in redone["overview"]["countries"])
         assert any(e["id"] == "lxr.1" for e in redone["overview"]["events"])
         assert any(c["id"] == "LXR_inspector_voss" for c in redone["overview"]["characters"])
+
+    def test_lazy_icon_resolver_handles_nested_blocks_and_defers_disk_resolution(
+        self, tmp_path: Path
+    ) -> None:
+        from PIL import Image
+        from h4s_backend.focus_service import IconResolver
+
+        mod_root = _make_test_mod(tmp_path)
+        iface = mod_root / "interface"
+        iface.mkdir()
+        goals = mod_root / "gfx" / "interface" / "goals"
+        goals.mkdir(parents=True)
+
+        # Create one real PNG texture; leave 200 sprites pointing to uncreated files
+        real_tex = goals / "goal_test_real.png"
+        Image.new("RGBA", (16, 16), (180, 40, 40, 255)).save(real_tex)
+
+        lines = ["spriteTypes = {"]
+        lines.append(
+            '  # spriteType = { name = "GFX_goal_commented" texturefile = "gfx/interface/goals/fake.png" }'
+        )
+        lines.append(
+            '  frameAnimatedSpriteType = {\n'
+            '    name = "GFX_goal_nested_anim"\n'
+            '    texturefile = "gfx\\\\interface\\\\goals\\\\goal_test_real.png"\n'
+            '    animation = { animationmaskfile = "gfx/mask.dds" animationtexturefile = "gfx/tex.dds" }\n'
+            '  }'
+        )
+        lines.append(
+            '  spriteType = { name = "GFX_goal_nested_anim_shine" texturefile = "gfx/interface/goals/goal_test_real.png" }'
+        )
+        for i in range(200):
+            lines.append(
+                f'  spriteType = {{ name = "GFX_goal_unused_{i}" texturefile = "gfx/interface/goals/missing_{i}.dds" }}'
+            )
+        lines.append("}")
+        (iface / "goals.gfx").write_text("\n".join(lines), encoding="utf-8")
+
+        ws = StudioWorkspace(settings_path=tmp_path / "studio2.json")
+        ws.hoi4_install = None
+        ws.rpc_open_mod({"mod_path": str(mod_root), "include_overview": False})
+        icons = IconResolver(ws._require_mod())
+
+        # Building sprite index must NOT eagerly stat/resolve all 200+ sprite texture files
+        idx = icons._build_sprite_index()
+        assert "GFX_goal_nested_anim" in idx
+        assert "GFX_goal_nested_anim_shine" not in idx
+        assert "GFX_goal_commented" not in idx
+        assert len(icons._path_cache) == 0
+
+        # Resolving one sprite only touches that sprite's texture path
+        uri = icons.resolve_data_uri("GFX_goal_nested_anim", max_size=32)
+        assert uri is not None and uri.startswith("data:image/png;base64,")
+        assert len(icons._path_cache) == 1
+
+        # Searching icons skips missing files and returns valid ones
+        hits = icons.search_goal_icons("nested_anim", limit=10)
+        assert len(hits) == 1
+        assert hits[0]["name"] == "GFX_goal_nested_anim"
+        assert hits[0]["source"] == "mod"
+
+    def test_deferred_open_mod_and_chunked_overview_hydration(self, tmp_path: Path) -> None:
+        mod_root = _make_test_mod(tmp_path)
+        ws = StudioWorkspace(settings_path=tmp_path / "studio2.json")
+        ws.hoi4_install = None
+        ws.rpc_open_mod({"mod_path": str(mod_root)})
+        ws.rpc_create_country({"tag": "ROM", "name": "Roman Republic", "ruling_party": "neutrality"})
+        ws.rpc_create_event({"event_id": "rom.1", "title": "Senate Convenes"})
+        ws.rpc_create_idea({"idea_id": "rom_legions", "name": "Roman Legions"})
+        ws.rpc_save_mod({})
+
+        # Re-open with include_overview=False for instant mod opening
+        ws2 = StudioWorkspace(settings_path=tmp_path / "studio2.json")
+        ws2.hoi4_install = None
+        fast = ws2.rpc_open_mod({"mod_path": str(mod_root), "include_overview": False})
+        assert fast["overview_loaded"] is False
+        assert fast["overview"]["countries"] == []
+        assert fast["overview"]["events"] == []
+        assert fast["overview"]["ideas"] == []
+        assert len(fast["overview"]["modifier_catalog"]) > 0
+
+        # Hydrate domains in independent chunks
+        chunk1 = ws2.rpc_get_mod_overview({"domains": ["events", "ideas"]})
+        assert set(chunk1["overview"].keys()) == {"events", "ideas"}
+        assert any(e["id"] == "rom.1" for e in chunk1["overview"]["events"])
+        assert any(i["id"] == "rom_legions" for i in chunk1["overview"]["ideas"])
+
+        chunk2 = ws2.rpc_get_mod_overview({"domains": ["countries"]})
+        assert set(chunk2["overview"].keys()) == {"countries"}
+        assert any(c["tag"] == "ROM" for c in chunk2["overview"]["countries"])

@@ -129,152 +129,196 @@ def _to_int_or_none(val: Any) -> int | None:
 
 # ── Mod Overview ───────────────────────────────────────────────────
 
+OVERVIEW_DOMAINS: tuple[str, ...] = (
+    "countries",
+    "events",
+    "ideas",
+    "decisions",
+    "characters",
+    "states",
+)
 
-def get_mod_overview(mod: Mod, icons: IconResolver) -> dict[str, Any]:
-    """Return lightweight semantic summaries across all HOI4 mod domains."""
-    countries_out: list[dict[str, Any]] = []
-    country_tags = mod.list_countries(include_vanilla=False)
-    for idx, tag in enumerate(country_tags):
-        try:
-            c = mod.get_country(tag, include_vanilla=False)
-        except Exception:  # noqa: BLE001
-            continue
-        display_name = (
-            c.name
-            or _loc_or(mod, f"{tag}_{c.ruling_party}", "")
-            or _loc_or(mod, tag, tag)
-        )
-        countries_out.append(
-            {
-                "tag": c.tag,
-                "name": display_name,
-                "color": list(c.color) if c.color else [140, 140, 140],
-                "ruling_party": c.ruling_party or "neutrality",
-                "capital": c.capital,
-                "flag_data_uri": icons.resolve_flag_data_uri(c.tag) if idx < 80 else None,
-            }
-        )
 
-    events_out: list[dict[str, Any]] = []
-    for eid in mod.list_events(include_vanilla=False):
-        try:
-            ev = mod.get_event(eid, include_vanilla=False)
-        except Exception:  # noqa: BLE001
-            continue
-        title_text = _loc_or(mod, ev.title or f"{ev.id}.t", ev.title or ev.id)
-        events_out.append(
-            {
-                "id": ev.id,
-                "title": title_text,
-                "event_type": ev.event_type or "country_event",
-                "option_count": len(ev.options),
-                "is_triggered_only": bool(ev.is_triggered_only),
-            }
-        )
-
-    ideas_out: list[dict[str, Any]] = []
-    for idx, iid in enumerate(mod.list_ideas(include_vanilla=False)):
-        try:
-            idea = mod.get_idea(iid, include_vanilla=False)
-        except Exception:  # noqa: BLE001
-            continue
-        ideas_out.append(
-            {
-                "id": idea.id,
-                "name": _loc_or(mod, idea.id, _humanize_key(idea.id)),
-                "icon": idea.icon or "",
-                "icon_data_uri": icons.resolve_idea_icon_uri(idea.icon, max_size=40) if idx < 80 and idea.icon else None,
-                "category": idea.category or "country",
-                "modifier_count": len(idea.modifier or {}),
-            }
-        )
-
-    categories_out: list[dict[str, Any]] = []
-    for cid in mod.list_decision_categories(include_vanilla=False):
-        try:
-            cat = mod.get_decision_category(cid, include_vanilla=False)
-        except Exception:  # noqa: BLE001
-            continue
-        categories_out.append(
-            {
-                "id": cat.id,
-                "name": _loc_or(mod, cat.id, _humanize_key(cat.id)),
-                "icon": cat.icon or "",
-                "decision_count": len(cat.decisions),
-            }
-        )
-
-    decisions_out: list[dict[str, Any]] = []
-    for did in mod.list_decisions(include_vanilla=False):
-        try:
-            dec = mod.get_decision(did, include_vanilla=False)
-        except Exception:  # noqa: BLE001
-            continue
-        decisions_out.append(
-            {
-                "id": dec.id,
-                "name": _loc_or(mod, dec.id, _humanize_key(dec.id)),
-                "category": dec.category or "",
-                "cost": dec.cost,
-                "days_remove": dec.days_remove,
-            }
-        )
-
-    characters_out: list[dict[str, Any]] = []
-    for idx, ch_id in enumerate(mod.list_characters(include_vanilla=False)):
-        try:
-            ch = mod.get_character(ch_id, include_vanilla=False)
-        except Exception:  # noqa: BLE001
-            continue
-        portrait_ref = ""
-        for p in ch.portraits:
-            if p.large:
-                portrait_ref = p.large
-                break
-        role_tags = [_role_kind_label(r) for r in ch.roles]
-        characters_out.append(
-            {
-                "id": ch.id,
-                "name": _loc_or(mod, ch.name or ch.id, ch.name or ch.id),
-                "country_tag": ch.country_tag or "",
-                "roles": role_tags,
-                "portrait_data_uri": (
-                    icons.resolve_portrait_data_uri(portrait_ref, max_size=48)
-                    if idx < 80 and portrait_ref
-                    else None
-                ),
-            }
-        )
-
-    states_out: list[dict[str, Any]] = []
-    for idx, sid in enumerate(mod.list_states(include_vanilla=False)):
-        try:
-            st = mod.get_state(sid, include_vanilla=False)
-        except Exception:  # noqa: BLE001
-            continue
-        states_out.append(
-            {
-                "id": st.id,
-                "name": _loc_or(mod, st.name or f"STATE_{st.id}", st.name or f"State {st.id}"),
-                "owner": st.owner or "",
-                "owner_flag_uri": icons.resolve_flag_data_uri(st.owner) if idx < 80 and st.owner else None,
-                "manpower": _to_int_or_none(st.manpower) or 0,
-                "state_category": st.state_category or "rural",
-                "province_count": len(st.provinces or []),
-            }
-        )
-
+def empty_mod_overview() -> dict[str, Any]:
+    """Return an empty overview shell with static catalogs for instant mod opening."""
     return {
-        "countries": countries_out,
-        "events": events_out,
-        "ideas": ideas_out,
-        "decision_categories": categories_out,
-        "decisions": decisions_out,
-        "characters": characters_out,
-        "states": states_out,
+        "countries": [],
+        "events": [],
+        "ideas": [],
+        "decision_categories": [],
+        "decisions": [],
+        "characters": [],
+        "states": [],
         "modifier_catalog": MODIFIER_CATALOG,
         "state_categories": STATE_CATEGORIES,
     }
+
+
+def get_mod_overview(
+    mod: Mod,
+    icons: IconResolver,
+    *,
+    domains: list[str] | tuple[str, ...] | set[str] | None = None,
+) -> dict[str, Any]:
+    """Return lightweight semantic summaries across all (or selected) HOI4 mod domains."""
+    wanted = set(OVERVIEW_DOMAINS) if domains is None else {str(d) for d in domains}
+    result: dict[str, Any] = {}
+
+    if "countries" in wanted:
+        countries_out: list[dict[str, Any]] = []
+        country_tags = mod.list_countries(include_vanilla=False)
+        for idx, tag in enumerate(country_tags):
+            try:
+                c = mod.get_country(tag, include_vanilla=False)
+            except Exception:  # noqa: BLE001
+                continue
+            display_name = (
+                c.name
+                or _loc_or(mod, f"{tag}_{c.ruling_party}", "")
+                or _loc_or(mod, tag, tag)
+            )
+            countries_out.append(
+                {
+                    "tag": c.tag,
+                    "name": display_name,
+                    "color": list(c.color) if c.color else [140, 140, 140],
+                    "ruling_party": c.ruling_party or "neutrality",
+                    "capital": c.capital,
+                    "flag_data_uri": icons.resolve_flag_data_uri(c.tag) if idx < 80 else None,
+                }
+            )
+        result["countries"] = countries_out
+
+    if "events" in wanted:
+        events_out: list[dict[str, Any]] = []
+        for eid in mod.list_events(include_vanilla=False):
+            try:
+                ev = mod.get_event(eid, include_vanilla=False)
+            except Exception:  # noqa: BLE001
+                continue
+            title_text = _loc_or(mod, ev.title or f"{ev.id}.t", ev.title or ev.id)
+            events_out.append(
+                {
+                    "id": ev.id,
+                    "title": title_text,
+                    "event_type": ev.event_type or "country_event",
+                    "option_count": len(ev.options),
+                    "is_triggered_only": bool(ev.is_triggered_only),
+                }
+            )
+        result["events"] = events_out
+
+    if "ideas" in wanted:
+        ideas_out: list[dict[str, Any]] = []
+        for idx, iid in enumerate(mod.list_ideas(include_vanilla=False)):
+            try:
+                idea = mod.get_idea(iid, include_vanilla=False)
+            except Exception:  # noqa: BLE001
+                continue
+            ideas_out.append(
+                {
+                    "id": idea.id,
+                    "name": _loc_or(mod, idea.id, _humanize_key(idea.id)),
+                    "icon": idea.icon or "",
+                    "icon_data_uri": (
+                        icons.resolve_idea_icon_uri(idea.icon, max_size=40)
+                        if idx < 80 and idea.icon
+                        else None
+                    ),
+                    "category": idea.category or "country",
+                    "modifier_count": len(idea.modifier or {}),
+                }
+            )
+        result["ideas"] = ideas_out
+
+    if "decisions" in wanted or "decision_categories" in wanted:
+        categories_out: list[dict[str, Any]] = []
+        for cid in mod.list_decision_categories(include_vanilla=False):
+            try:
+                cat = mod.get_decision_category(cid, include_vanilla=False)
+            except Exception:  # noqa: BLE001
+                continue
+            categories_out.append(
+                {
+                    "id": cat.id,
+                    "name": _loc_or(mod, cat.id, _humanize_key(cat.id)),
+                    "icon": cat.icon or "",
+                    "decision_count": len(cat.decisions),
+                }
+            )
+        result["decision_categories"] = categories_out
+
+        decisions_out: list[dict[str, Any]] = []
+        for did in mod.list_decisions(include_vanilla=False):
+            try:
+                dec = mod.get_decision(did, include_vanilla=False)
+            except Exception:  # noqa: BLE001
+                continue
+            decisions_out.append(
+                {
+                    "id": dec.id,
+                    "name": _loc_or(mod, dec.id, _humanize_key(dec.id)),
+                    "category": dec.category or "",
+                    "cost": dec.cost,
+                    "days_remove": dec.days_remove,
+                }
+            )
+        result["decisions"] = decisions_out
+
+    if "characters" in wanted:
+        characters_out: list[dict[str, Any]] = []
+        for idx, ch_id in enumerate(mod.list_characters(include_vanilla=False)):
+            try:
+                ch = mod.get_character(ch_id, include_vanilla=False)
+            except Exception:  # noqa: BLE001
+                continue
+            portrait_ref = ""
+            for p in ch.portraits:
+                if p.large:
+                    portrait_ref = p.large
+                    break
+            role_tags = [_role_kind_label(r) for r in ch.roles]
+            characters_out.append(
+                {
+                    "id": ch.id,
+                    "name": _loc_or(mod, ch.name or ch.id, ch.name or ch.id),
+                    "country_tag": ch.country_tag or "",
+                    "roles": role_tags,
+                    "portrait_data_uri": (
+                        icons.resolve_portrait_data_uri(portrait_ref, max_size=48)
+                        if idx < 80 and portrait_ref
+                        else None
+                    ),
+                }
+            )
+        result["characters"] = characters_out
+
+    if "states" in wanted:
+        states_out: list[dict[str, Any]] = []
+        for idx, sid in enumerate(mod.list_states(include_vanilla=False)):
+            try:
+                st = mod.get_state(sid, include_vanilla=False)
+            except Exception:  # noqa: BLE001
+                continue
+            states_out.append(
+                {
+                    "id": st.id,
+                    "name": _loc_or(mod, st.name or f"STATE_{st.id}", st.name or f"State {st.id}"),
+                    "owner": st.owner or "",
+                    "owner_flag_uri": (
+                        icons.resolve_flag_data_uri(st.owner) if idx < 80 and st.owner else None
+                    ),
+                    "manpower": _to_int_or_none(st.manpower) or 0,
+                    "state_category": st.state_category or "rural",
+                    "province_count": len(st.provinces or []),
+                }
+            )
+        result["states"] = states_out
+
+    if domains is None:
+        result["modifier_catalog"] = MODIFIER_CATALOG
+        result["state_categories"] = STATE_CATEGORIES
+    return result
 
 
 def _role_kind_label(role: Any) -> str:

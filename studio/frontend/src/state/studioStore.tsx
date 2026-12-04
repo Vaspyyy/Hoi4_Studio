@@ -1351,6 +1351,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [activeModPath, notify]);
 
   const launchGame = useCallback(async () => {
+    // The backend waits a few seconds to catch a game that quits right after starting.
+    setBusyText("Launching HOI4...");
     try {
       const res = await rpc<{ launched: boolean; command?: string; error?: string }>(
         "launch_hoi4",
@@ -1363,6 +1365,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     } catch (err) {
       notify("err", err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyText(null);
     }
   }, [notify]);
 

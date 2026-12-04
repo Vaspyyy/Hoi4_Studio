@@ -37,17 +37,20 @@ export const WorkspacePanel: React.FC<IDockviewPanelProps> = (props) => {
     rejectProposal,
     trees,
     overview,
+    overviewPendingDomains,
   } = useStudio();
 
   if (!activeModPath) {
     return <FocusCanvasPanel {...props} />;
   }
 
+  const isPending = (domainKey: string) => overviewPendingDomains.includes(domainKey);
+
   const tabs: {
     id: WorkspaceDomain;
     label: string;
     icon: React.ReactNode;
-    count?: number;
+    count?: number | string;
   }[] = [
     {
       id: "focus_trees",
@@ -59,37 +62,37 @@ export const WorkspacePanel: React.FC<IDockviewPanelProps> = (props) => {
       id: "world_map",
       label: "World Map",
       icon: <Globe size={12} />,
-      count: overview?.states.length || undefined,
+      count: isPending("states") ? "…" : overview?.states.length || undefined,
     },
     {
       id: "countries",
       label: "Countries",
       icon: <Flag size={12} />,
-      count: overview?.countries.length,
+      count: isPending("countries") ? "…" : overview?.countries.length,
     },
     {
       id: "events",
       label: "Events",
       icon: <Newspaper size={12} />,
-      count: overview?.events.length,
+      count: isPending("events") ? "…" : overview?.events.length,
     },
     {
       id: "ideas",
       label: "Spirits",
       icon: <Award size={12} />,
-      count: overview?.ideas.length,
+      count: isPending("ideas") ? "…" : overview?.ideas.length,
     },
     {
       id: "decisions",
       label: "Decisions",
       icon: <Gavel size={12} />,
-      count: overview?.decisions.length,
+      count: isPending("decisions") ? "…" : overview?.decisions.length,
     },
     {
       id: "characters",
       label: "Characters",
       icon: <Users size={12} />,
-      count: overview?.characters.length,
+      count: isPending("characters") ? "…" : overview?.characters.length,
     },
   ];
 

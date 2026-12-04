@@ -36,6 +36,7 @@ from .domain_service import (
     create_decision_entity,
     create_event_entity,
     create_idea_entity,
+    empty_mod_overview,
     get_mod_overview,
     serialize_character,
     serialize_country,
@@ -443,14 +444,16 @@ class StudioWorkspace:
         self.agent.staged.clear()
         self.world_map.clear_cache()
 
+        include_overview = bool(params.get("include_overview", True))
         trees = list_focus_trees_summary(self.mod, include_vanilla=False, icons=self.icons)
-        overview = get_mod_overview(self.mod, self.icons)
+        overview = get_mod_overview(self.mod, self.icons) if include_overview else empty_mod_overview()
         return {
             "mod_name": _mod_display_name(mod_path),
             "mod_path": str(mod_path),
             "hoi4_install": str(install) if install else None,
             "trees": trees,
             "overview": overview,
+            "overview_loaded": include_overview,
             "meta": self._workspace_meta(),
         }
 
@@ -748,10 +751,13 @@ class StudioWorkspace:
 
     # ── Multi-Domain Visual Editors (Countries, Events, Spirits, Decisions, Characters, Map) ──
 
-    def rpc_get_mod_overview(self, _params: dict[str, Any]) -> dict[str, Any]:
+    def rpc_get_mod_overview(self, params: dict[str, Any]) -> dict[str, Any]:
         mod = self._require_mod()
+        raw_domains = params.get("domains")
+        domains = [str(d) for d in raw_domains] if isinstance(raw_domains, list) else None
         return {
-            "overview": get_mod_overview(mod, self._require_icons()),
+            "overview": get_mod_overview(mod, self._require_icons(), domains=domains),
+            "domains": domains,
             "meta": self._workspace_meta(),
         }
 

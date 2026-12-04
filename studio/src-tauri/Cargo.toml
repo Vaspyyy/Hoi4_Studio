@@ -1,6 +1,6 @@
 [package]
 name = "h4s-studio"
-version = "2.0.0"
+version = "2.0.1"
 description = "HOI4 Modding Studio 2.0 — Zero-code visual + agentic IDE for Hearts of Iron IV"
 edition = "2021"
 

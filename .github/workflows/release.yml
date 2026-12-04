@@ -152,7 +152,7 @@ jobs:
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then VERSION="2.0.1"; fi
+          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then VERSION="2.0.2"; fi
           APP="release-stage/HOI4 Modding Studio 2.0.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" release-out
           cp studio/src-tauri/target/release/h4s-studio "$APP/Contents/MacOS/h4s-studio"

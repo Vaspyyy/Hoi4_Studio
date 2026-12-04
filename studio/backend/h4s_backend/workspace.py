@@ -683,7 +683,11 @@ class StudioWorkspace:
 
     def rpc_launch_hoi4(self, params: dict[str, Any]) -> dict[str, Any]:
         debug_mode = bool(params.get("debug", True))
-        return launch_hoi4(self.hoi4_install, debug_mode=debug_mode)
+        return launch_hoi4(
+            self.hoi4_install,
+            debug_mode=debug_mode,
+            log_path=self.settings_path.parent / "hoi4-launch.log",
+        )
 
     def rpc_read_game_log(self, params: dict[str, Any]) -> dict[str, Any]:
         mod = self._require_mod()

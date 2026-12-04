@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +13,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
+from h4s_backend import launcher_service  # noqa: E402
 from h4s_backend.effects_codec import parse_effect_pills, serialize_effect_pills  # noqa: E402
 from h4s_backend.workspace import StudioWorkspace  # noqa: E402
 
@@ -60,6 +63,89 @@ class TestEffectsCodec:
         assert "days = 7" in script
         assert "industrial_complex" in script
         assert "create_wargoal" in script
+
+
+class TestLauncherService:
+    @staticmethod
+    def _no_nvidia(monkeypatch, tmp_path: Path) -> None:
+        # Keep results independent of the GPU driver on the machine running the tests.
+        monkeypatch.setattr(launcher_service, "NVIDIA_MODULE_VERSION_FILE", tmp_path / "missing")
+
+    def test_game_that_quits_at_once_reports_error_with_its_output(self, tmp_path: Path, monkeypatch) -> None:
+        self._no_nvidia(monkeypatch, tmp_path)
+        log_path = tmp_path / "logs" / "hoi4-launch.log"
+        cmd = [sys.executable, "-c", "import sys; print('GLX: failed to create context', file=sys.stderr); sys.exit(1)"]
+        res = launcher_service.spawn_game(cmd, tmp_path, log_path=log_path, wait_seconds=30)
+        assert res["launched"] is False
+        assert res["exit_code"] == 1
+        assert "exit code 1" in res["error"]
+        assert "GLX: failed to create context" in res["error"]
+        assert str(log_path) in res["error"]
+        assert "GLX: failed to create context" in log_path.read_text(encoding="utf-8")
+
+    def test_game_still_running_after_wait_counts_as_launched(self, tmp_path: Path, monkeypatch) -> None:
+        self._no_nvidia(monkeypatch, tmp_path)
+        cmd = [sys.executable, "-c", "import time; time.sleep(30)"]
+        res = launcher_service.spawn_game(cmd, tmp_path, log_path=tmp_path / "hoi4-launch.log", wait_seconds=0.5)
+        try:
+            assert res["launched"] is True
+            assert res["method"] == "binary"
+            assert isinstance(res["pid"], int)
+        finally:
+            if res.get("pid"):
+                os.kill(res["pid"], signal.SIGTERM)
+
+    def test_quick_clean_exit_counts_as_launched(self, tmp_path: Path, monkeypatch) -> None:
+        self._no_nvidia(monkeypatch, tmp_path)
+        res = launcher_service.spawn_game([sys.executable, "-c", "pass"], tmp_path, wait_seconds=30)
+        assert res["launched"] is True
+
+    def test_early_exit_explains_nvidia_driver_mismatch(self, tmp_path: Path, monkeypatch) -> None:
+        module_file = tmp_path / "nvidia_version"
+        module_file.write_text("620.73.04\n", encoding="utf-8")
+        lib_dir = tmp_path / "lib"
+        lib_dir.mkdir()
+        (lib_dir / "libnvidia-glcore.so.620.85.02").write_bytes(b"")
+        monkeypatch.setattr(launcher_service, "NVIDIA_MODULE_VERSION_FILE", module_file)
+        monkeypatch.setattr(launcher_service, "NVIDIA_LIB_DIRS", (lib_dir,))
+        res = launcher_service.spawn_game([sys.executable, "-c", "raise SystemExit(1)"], tmp_path, wait_seconds=30)
+        assert res["launched"] is False
+        assert "620.85.02" in res["error"]
+        assert "620.73.04" in res["error"]
+        assert "Restart your PC" in res["error"]
+
+    def test_nvidia_mismatch_only_when_no_installed_version_matches(self, tmp_path: Path) -> None:
+        module_file = tmp_path / "nvidia_version"
+        lib_dir = tmp_path / "lib"
+        lib_dir.mkdir()
+        (lib_dir / "libnvidia-glcore.so.620.85.02").write_bytes(b"")
+        (lib_dir / "libGLX_nvidia.so.0").write_bytes(b"")
+
+        module_file.write_text("620.85.02\n", encoding="utf-8")
+        assert launcher_service.nvidia_driver_mismatch(module_file, (lib_dir,)) is None
+
+        module_file.write_text("620.73.04\n", encoding="utf-8")
+        assert launcher_service.nvidia_driver_mismatch(module_file, (lib_dir,)) == ("620.85.02", "620.73.04")
+
+        # A leftover library of the loaded version means the running driver still works.
+        (lib_dir / "libnvidia-glcore.so.620.73.04").write_bytes(b"")
+        assert launcher_service.nvidia_driver_mismatch(module_file, (lib_dir,)) is None
+
+        # No NVIDIA kernel module loaded (AMD/Intel GPU): never a mismatch.
+        assert launcher_service.nvidia_driver_mismatch(tmp_path / "missing", (lib_dir,)) is None
+
+    def test_rpc_launch_writes_log_next_to_settings(self, tmp_path: Path, monkeypatch) -> None:
+        calls: list[dict] = []
+
+        def fake_launch(install, **kwargs):
+            calls.append({"install": install, **kwargs})
+            return {"launched": True, "method": "binary", "pid": 1, "command": "hoi4 -debug"}
+
+        monkeypatch.setattr("h4s_backend.workspace.launch_hoi4", fake_launch)
+        ws = StudioWorkspace(settings_path=tmp_path / "cfg" / "studio2.json")
+        assert ws.rpc_launch_hoi4({"debug": True})["launched"] is True
+        assert calls[0]["debug_mode"] is True
+        assert calls[0]["log_path"] == tmp_path / "cfg" / "hoi4-launch.log"
 
 
 class TestStudioWorkspaceCommands:
